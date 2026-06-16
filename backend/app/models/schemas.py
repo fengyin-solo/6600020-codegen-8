@@ -15,4 +15,20 @@ class Device(BaseModel):
     port: int
     slave_id: int
     online: bool
+    area: str
     registers: List[ModbusRegister] = []
+
+class BatchOperationRequest(BaseModel):
+    device_ids: Optional[List[str]] = None
+    area: Optional[str] = None
+
+class BatchOperationResult(BaseModel):
+    device_id: str
+    success: bool
+    message: str
+
+class BatchOperationResponse(BaseModel):
+    total: int
+    success: int
+    failed: int
+    results: List[BatchOperationResult]

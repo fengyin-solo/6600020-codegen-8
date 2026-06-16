@@ -1,7 +1,7 @@
 <template>
   <div class="flex h-screen">
     <!-- Sidebar -->
-    <div class="w-64 bg-gray-900 p-4 flex flex-col gap-3 border-r border-gray-800 overflow-y-auto">
+    <div class="w-72 bg-gray-900 p-4 flex flex-col gap-3 border-r border-gray-800 overflow-y-auto">
       <h1 class="text-lg font-bold text-orange-400">Modbus 工业监控</h1>
       <div class="flex gap-2">
         <button @click="startPoll" :disabled="store.isPolling" class="flex-1 bg-green-700 py-1.5 rounded text-xs hover:bg-green-600 disabled:opacity-50">
@@ -16,15 +16,60 @@
         <input type="range" v-model.number="store.pollInterval" min="200" max="5000" step="100" class="w-full" />
       </div>
 
-      <h3 class="text-gray-400 text-xs mt-2">设备列表</h3>
-      <div v-for="d in store.devices" :key="d.id" @click="store.selectedDevice = d"
-        class="bg-gray-800 rounded p-2 cursor-pointer text-sm"
-        :class="store.selectedDevice?.id === d.id ? 'ring-1 ring-orange-500' : ''">
-        <div class="flex justify-between">
-          <span>{{ d.name }}</span>
-          <span class="w-2 h-2 rounded-full mt-1.5" :class="d.online ? 'bg-green-500' : 'bg-red-500'"></span>
+      <!-- 批量操作 -->
+      <div class="bg-gray-800 rounded p-2">
+        <h3 class="text-gray-400 text-xs font-bold mb-2">批量操作</h3>
+        <div class="flex gap-2">
+          <button @click="handleBatchStart" :disabled="store.batchOperationLoading || store.selectedDeviceIds.size === 0"
+            class="flex-1 bg-green-700 py-1.5 rounded text-xs hover:bg-green-600 disabled:opacity-50">
+            {{ store.batchOperationLoading ? '执行中...' : '启动选中' }}
+          </button>
+          <button @click="handleBatchStop" :disabled="store.batchOperationLoading || store.selectedDeviceIds.size === 0"
+            class="flex-1 bg-red-700 py-1.5 rounded text-xs hover:bg-red-600 disabled:opacity-50">
+            停止选中
+          </button>
         </div>
-        <div class="text-xs text-gray-500">{{ d.ip }}:{{ d.port }} [{{ d.slaveId }}]</div>
+        <div class="text-xs text-gray-500 mt-1">已选 {{ store.selectedDeviceIds.size }} 台设备</div>
+      </div>
+
+      <h3 class="text-gray-400 text-xs mt-1">设备列表 (按区域)</h3>
+
+      <!-- 按区域分组 -->
+      <div v-for="area in store.areas" :key="area" class="bg-gray-800/50 rounded p-2">
+        <div class="flex items-center justify-between mb-1">
+          <div class="flex items-center gap-2 cursor-pointer" @click="store.toggleAreaSelection(area)">
+            <input type="checkbox" :checked="store.isAreaAllSelected(area)" class="rounded" @click.stop />
+            <span class="text-sm font-semibold text-gray-300">{{ area }}</span>
+            <span class="text-xs text-gray-500">({{ store.getDevicesByArea(area).length }})</span>
+          </div>
+          <div class="flex gap-1">
+            <button @click="handleAreaStart(area)" :disabled="store.batchOperationLoading"
+              class="px-2 py-0.5 bg-green-800 text-xs rounded hover:bg-green-700 disabled:opacity-50">
+              启动
+            </button>
+            <button @click="handleAreaStop(area)" :disabled="store.batchOperationLoading"
+              class="px-2 py-0.5 bg-red-800 text-xs rounded hover:bg-red-700 disabled:opacity-50">
+              停止
+            </button>
+          </div>
+        </div>
+        <div class="space-y-1">
+          <div v-for="d in store.getDevicesByArea(area)" :key="d.id"
+            class="flex items-center gap-2 bg-gray-900 rounded p-2 cursor-pointer text-sm hover:bg-gray-800"
+            :class="store.selectedDevice?.id === d.id ? 'ring-1 ring-orange-500' : ''">
+            <input type="checkbox" :checked="store.selectedDeviceIds.has(d.id)"
+              class="rounded"
+              @click.stop="store.toggleDeviceSelection(d.id)" />
+            <div class="flex-1 min-w-0" @click="store.selectedDevice = d">
+              <div class="flex justify-between">
+                <span class="truncate">{{ d.name }}</span>
+                <span class="w-2 h-2 rounded-full mt-1.5 flex-shrink-0"
+                  :class="d.online ? 'bg-green-500' : 'bg-red-500'"></span>
+              </div>
+              <div class="text-xs text-gray-500 truncate">{{ d.ip }}:{{ d.port }} [{{ d.slaveId }}]</div>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div v-if="store.criticalAlarms.length" class="bg-red-900/50 rounded p-2 mt-2">
@@ -43,14 +88,16 @@
     <div class="flex-1 flex flex-col gap-3 p-4 overflow-y-auto">
       <!-- Register Gauges -->
       <div class="grid grid-cols-4 gap-3">
-        <div v-for="d in store.devices" :key="d.id" v-for="r in d.registers" :k="r.address"
-          class="bg-gray-900 rounded-xl p-3">
-          <div class="text-xs text-gray-400">{{ d.name }}</div>
-          <div class="text-2xl font-bold" :class="d.online ? 'text-orange-400' : 'text-gray-600'">
-            {{ typeof r.value === 'number' ? r.value.toFixed(r.value > 100 ? 0 : 1) : r.value ? 'ON' : 'OFF' }}
+        <template v-for="d in store.devices" :key="d.id">
+          <div v-for="r in d.registers" :key="`${d.id}-${r.address}`"
+            class="bg-gray-900 rounded-xl p-3">
+            <div class="text-xs text-gray-400 truncate">{{ d.name }}</div>
+            <div class="text-2xl font-bold" :class="d.online ? 'text-orange-400' : 'text-gray-600'">
+              {{ typeof r.value === 'number' ? r.value.toFixed(r.value > 100 ? 0 : 1) : r.value ? 'ON' : 'OFF' }}
+            </div>
+            <div class="text-xs text-gray-500">{{ r.name }} {{ r.unit }}</div>
           </div>
-          <div class="text-xs text-gray-500">{{ r.name }} {{ r.unit }}</div>
-        </div>
+        </template>
       </div>
 
       <!-- Chart -->
@@ -75,6 +122,31 @@
         </div>
       </div>
     </div>
+
+    <!-- 批量操作结果弹窗 -->
+    <div v-if="store.showBatchResult && store.batchResult"
+      class="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
+      @click.self="store.closeBatchResult()">
+      <div class="bg-gray-900 rounded-xl p-6 w-96 max-h-96 overflow-y-auto border border-gray-700">
+        <h3 class="text-lg font-bold text-orange-400 mb-4">批量操作结果</h3>
+        <div class="flex gap-4 mb-4 text-sm">
+          <div class="text-gray-400">总计: <span class="text-white font-semibold">{{ store.batchResult.total }}</span></div>
+          <div class="text-green-400">成功: <span class="font-semibold">{{ store.batchResult.success }}</span></div>
+          <div class="text-red-400">失败: <span class="font-semibold">{{ store.batchResult.failed }}</span></div>
+        </div>
+        <div class="space-y-1">
+          <div v-for="r in store.batchResult.results" :key="r.deviceId"
+            class="flex justify-between items-center text-xs bg-gray-800 rounded p-2">
+            <span class="text-gray-300">{{ getDeviceName(r.deviceId) }}</span>
+            <span :class="r.success ? 'text-green-400' : 'text-red-400'">{{ r.message }}</span>
+          </div>
+        </div>
+        <button @click="store.closeBatchResult()"
+          class="w-full mt-4 bg-orange-600 py-2 rounded text-sm hover:bg-orange-500">
+          关闭
+        </button>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -94,6 +166,27 @@ function startPoll() {
 function stopPoll() {
   store.isPolling = false
   if (timer) { clearInterval(timer); timer = null }
+}
+
+function getDeviceName(deviceId: string) {
+  const d = store.devices.find(d => d.id === deviceId)
+  return d?.name || deviceId
+}
+
+function handleBatchStart() {
+  store.batchStart()
+}
+
+function handleBatchStop() {
+  store.batchStop()
+}
+
+function handleAreaStart(area: string) {
+  store.batchStart(area)
+}
+
+function handleAreaStop(area: string) {
+  store.batchStop(area)
 }
 
 onMounted(() => store.initMockDevices())

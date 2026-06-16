@@ -14,6 +14,7 @@ export interface Device {
   port: number
   slaveId: number
   online: boolean
+  area: string
   registers: ModbusRegister[]
 }
 
@@ -25,4 +26,22 @@ export interface Alarm {
   level: 'info' | 'warning' | 'critical'
   timestamp: number
   acknowledged: boolean
+}
+
+export interface BatchOperationResult {
+  deviceId: string
+  success: boolean
+  message: string
+}
+
+export interface BatchOperationResponse {
+  total: number
+  success: number
+  failed: number
+  results: BatchOperationResult[]
+}
+
+export interface BatchOperationRequest {
+  deviceIds?: string[]
+  area?: string
 }
